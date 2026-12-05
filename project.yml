@@ -1,19 +1,19 @@
-name: PosterVault
+name: PosterFlow
 options:
-  bundleIdPrefix: com.astral.postervault
+  bundleIdPrefix: com.astral.posterflow
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
 targets:
-  PosterVault:
+  PosterFlow:
     type: application
     platform: iOS
     sources:
-      - path: PosterVault
+      - path: PosterFlow
     info:
-      path: PosterVault/Info.plist
+      path: PosterFlow/Info.plist
       properties:
-        CFBundleDisplayName: PosterVault
+        CFBundleDisplayName: PosterFlow
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
