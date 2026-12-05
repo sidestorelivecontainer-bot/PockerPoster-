@@ -1,0 +1,112 @@
+name: Build PocketPoster IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate AppIcon (1024x1024)
+        run: |
+          mkdir -p Assets.xcassets/AppIcon.appiconset
+          cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "filename" : "icon-1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+          python3 - << 'PY'
+          from PIL import Image, ImageDraw
+
+          size = 1024
+          img = Image.new("RGBA", (size, size), (12, 12, 16, 255))
+          draw = ImageDraw.Draw(img, "RGBA")
+
+          # Цветовые акценты по краям
+          draw.ellipse([-120, -80, 560, 600], fill=(79, 70, 229, 175))
+          draw.ellipse([460, 120, 1140, 800], fill=(6, 182, 212, 165))
+          draw.ellipse([180, 540, 860, 1220], fill=(236, 72, 153, 150))
+
+          # Чистый белый символ в центре без лишних эффектов
+          cx, cy = size // 2, size // 2
+          r = 120
+          draw.rounded_rectangle([cx - r, cy - r, cx + r, cy + r], radius=44, outline=(255, 255, 255, 245), width=22)
+          draw.ellipse([cx - 38, cy - 38, cx + 38, cy + 38], fill=(255, 255, 255, 255))
+
+          img.save("Assets.xcassets/AppIcon.appiconset/icon-1024.png")
+          PY
+
+      - name: Generate AssetsPack (~12 MB)
+        run: |
+          mkdir -p AssetsPack
+          python3 - << 'PY'
+          import os
+          from PIL import Image, ImageDraw
+
+          os.makedirs("AssetsPack", exist_ok=True)
+          palettes = [
+              ((79, 70, 229), (6, 182, 212)),
+              ((37, 99, 235), (168, 85, 247)),
+              ((249, 115, 22), (236, 72, 153)),
+              ((16, 185, 129), (20, 184, 166)),
+              ((99, 102, 241), (244, 63, 94)),
+              ((14, 165, 233), (139, 92, 246)),
+          ]
+
+          for i, (c1, c2) in enumerate(palettes):
+              im = Image.new("RGBA", (1206, 2622), (0, 0, 0, 255))
+              d = ImageDraw.Draw(im, "RGBA")
+              d.ellipse([-140, 160, 760, 1060], fill=(c1[0], c1[1], c1[2], 130))
+              d.ellipse([480, 520, 1380, 1420], fill=(c2[0], c2[1], c2[2], 125))
+              d.ellipse([220, 1760, 980, 2520], fill=(c1[0], c1[1], c1[2], 110))
+              im.save(f"AssetsPack/poster_pack_{i}.png", optimize=False, compress_level=1)
+
+          with open("AssetsPack/escape_bundle.bin", "wb") as f:
+              f.write(os.urandom(12 * 1024 * 1024))
+          PY
+
+      - name: Install XcodeGen & Generate Project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build Archive
+        run: |
+          xcodebuild \
+            -project PocketPoster.xcodeproj \
+            -scheme PocketPoster \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/PocketPoster.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p ipa_out/Payload
+          cp -R build/PocketPoster.xcarchive/Products/Applications/PocketPoster.app ipa_out/Payload/
+          cd ipa_out && zip -qr ../PocketPoster-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketPoster-ipa
+          path: PocketPoster-unsigned.ipa
