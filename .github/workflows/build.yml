@@ -12,30 +12,101 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate AssetsPack (~12 MB)
+      - name: Create PocketPoster.xcodeproj
         run: |
           set -e
-          mkdir -p AssetsPack
           python3 - << 'PY'
-          import os
+          import os, uuid
 
-          os.makedirs("AssetsPack", exist_ok=True)
-          for i in range(6):
-              with open(f"AssetsPack/poster_pack_{i}.bin", "wb") as f:
-                  f.write(os.urandom(512 * 1024))
+          def uid():
+              return uuid.uuid4().hex[:24].upper()
 
-          with open("AssetsPack/escape_bundle.bin", "wb") as f:
-              f.write(os.urandom(10 * 1024 * 1024))
-          print("AssetsPack ready")
+          swift_files = [
+              "PosterFlowApp.swift",
+              "WallpaperModels.swift",
+              "EscapeEngine.swift",
+              "ContentView.swift",
+          ]
+
+          for sf in swift_files:
+              if not os.path.isfile(sf):
+                  raise SystemExit(f"Missing required source file: {sf}")
+
+          proj_dir = "PocketPoster.xcodeproj"
+          os.makedirs(proj_dir, exist_ok=True)
+
+          main_group = uid()
+          products_group = uid()
+          root_group = uid()
+          target_id = uid()
+          product_ref = uid()
+          sources_phase = uid()
+          proj_cfg_list = uid()
+          tgt_cfg_list = uid()
+          dbg_proj = uid()
+          rel_proj = uid()
+          dbg_tgt = uid()
+          rel_tgt = uid()
+          proj_obj = uid()
+
+          file_refs = {f: uid() for f in swift_files}
+          build_files = {f: uid() for f in swift_files}
+
+          settings = (
+              "PRODUCT_BUNDLE_IDENTIFIER = com.escape.pocketposter; "
+              "PRODUCT_NAME = PocketPoster; "
+              "SWIFT_VERSION = 5.0; "
+              "IPHONEOS_DEPLOYMENT_TARGET = 17.0; "
+              "TARGETED_DEVICE_FAMILY = 1; "
+              "GENERATE_INFOPLIST_FILE = YES; "
+              "INFOPLIST_KEY_UILaunchScreen_Generation = YES; "
+              "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = \"Сохранение обоев Pocket Poster в Фото\";"
+          )
+
+          lines = [
+              "// !$*UTF8*$!",
+              "{",
+              "\tarchiveVersion = 1;",
+              "\tclasses = {};",
+              "\tobjectVersion = 56;",
+              "\tobjects = {",
+          ]
+
+          for f in swift_files:
+              lines.append(f"\t\t{build_files[f]} = {{isa = PBXBuildFile; fileRef = {file_refs[f]}; }};")
+
+          lines.append(f"\t\t{product_ref} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PocketPoster.app; sourceTree = BUILT_PRODUCTS_DIR; }};")
+
+          for f in swift_files:
+              lines.append(f"\t\t{file_refs[f]} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {f}; sourceTree = \"<group>\"; }};")
+
+          children = " ".join(file_refs[f] for f in swift_files)
+          src_files = ", ".join(build_files[f] for f in swift_files)
+
+          lines.extend([
+              f"\t\t{main_group} = {{isa = PBXGroup; children = ({children}); sourceTree = \"<group>\"; }};",
+              f"\t\t{products_group} = {{isa = PBXGroup; children = ({product_ref}); name = Products; sourceTree = \"<group>\"; }};",
+              f"\t\t{root_group} = {{isa = PBXGroup; children = ({main_group}, {products_group}); sourceTree = \"<group>\"; }};",
+              f"\t\t{sources_phase} = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({src_files}); runOnlyForDeploymentPostprocessing = 0; }};",
+              f"\t\t{dbg_proj} = {{isa = XCBuildConfiguration; buildSettings = {{{settings}}}; name = Debug; }};",
+              f"\t\t{rel_proj} = {{isa = XCBuildConfiguration; buildSettings = {{{settings}}}; name = Release; }};",
+              f"\t\t{dbg_tgt} = {{isa = XCBuildConfiguration; buildSettings = {{{settings}}}; name = Debug; }};",
+              f"\t\t{rel_tgt} = {{isa = XCBuildConfiguration; buildSettings = {{{settings}}}; name = Release; }};",
+              f"\t\t{proj_cfg_list} = {{isa = XCConfigurationList; buildConfigurations = ({dbg_proj}, {rel_proj}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};",
+              f"\t\t{tgt_cfg_list} = {{isa = XCConfigurationList; buildConfigurations = ({dbg_tgt}, {rel_tgt}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};",
+              f"\t\t{target_id} = {{isa = PBXNativeTarget; buildConfigurationList = {tgt_cfg_list}; buildPhases = ({sources_phase}); buildRules = (); dependencies = (); name = PocketPoster; productName = PocketPoster; productReference = {product_ref}; productType = \"com.apple.product-type.application\"; }};",
+              f"\t\t{proj_obj} = {{isa = PBXProject; buildConfigurationList = {proj_cfg_list}; compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = {root_group}; productRefGroup = {products_group}; projectDirPath = \"\"; projectRoot = \"\"; targets = ({target_id}); }};",
+              "\t};",
+              f"\trootObject = {proj_obj};",
+              "}",
+          ])
+
+          with open(os.path.join(proj_dir, "project.pbxproj"), "w", encoding="utf-8") as fp:
+              fp.write("\n".join(lines) + "\n")
+          print("Created PocketPoster.xcodeproj cleanly")
           PY
 
-      - name: Install XcodeGen & Generate Project
-        run: |
-          set -e
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Build Archive
+      - name: Build IPA
         run: |
           set -e
           xcodebuild \
@@ -49,15 +120,12 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             AD_HOC_CODE_SIGNING_ALLOWED=NO
 
-      - name: Package unsigned IPA
-        run: |
-          set -e
           mkdir -p ipa_out/Payload
           cp -R build/PocketPoster.xcarchive/Products/Applications/PocketPoster.app ipa_out/Payload/
           cd ipa_out && zip -qr ../PocketPoster-unsigned.ipa Payload
           ls -lh ../PocketPoster-unsigned.ipa
 
-      - name: Upload IPA Artifact
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: PocketPoster-ipa
